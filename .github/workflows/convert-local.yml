@@ -1,0 +1,71 @@
+name: Convert local checkpoint to WhisperKit
+
+# Downloads a checkpoint zip from a release asset, unzips, and converts
+# it with whisperkittools on the Apple Silicon runner (macos-14).
+on:
+  workflow_dispatch:
+    inputs:
+      ckpt-asset-name:
+        description: Release asset name of the checkpoint zip
+        default: medium-finetune-ckpt.zip
+      release-tag:
+        description: Release tag the asset lives on
+        default: v3
+      artifact-name:
+        description: Name of the resulting WhisperKit zip
+        default: whisperkit-ne-medium.zip
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: macos-14
+    timeout-minutes: 300
+    steps:
+      - name: Check out whisperkittools
+        run: git clone --depth 1 https://github.com/argmaxinc/whisperkittools /tmp/wkt
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install whisperkittools
+        run: pip install /tmp/wkt
+
+      - name: Download checkpoint zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.release-tag }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "${{ inputs.ckpt-asset-name }}" \
+            --dir "$RUNNER_TEMP"
+
+      - name: Unzip checkpoint
+        run: |
+          mkdir -p "$RUNNER_TEMP/ckpt"
+          unzip -q "$RUNNER_TEMP/${{ inputs.ckpt-asset-name }}" -d "$RUNNER_TEMP/ckpt"
+
+      - name: Convert model
+        run: |
+          whisperkit-generate-model \
+            --model-version "$RUNNER_TEMP/ckpt" \
+            --output-dir "$RUNNER_TEMP/out"
+          ls -la "$RUNNER_TEMP/out"
+
+      - name: Zip the model directory
+        run: |
+          cd "$RUNNER_TEMP/out"
+          ZIP_NAME="$RUNNER_TEMP/${{ inputs.artifact-name }}"
+          zip -r -q "$ZIP_NAME" .
+          ls -la "$ZIP_NAME"
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.release-tag }}" \
+            "$RUNNER_TEMP/${{ inputs.artifact-name }}" \
+            --repo "$GITHUB_REPOSITORY" --clobber
