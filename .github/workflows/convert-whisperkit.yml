@@ -40,7 +40,7 @@ jobs:
           whisperkit-generate-model \
             --model-version "${{ inputs.model-version }}" \
             --output-dir "$RUNNER_TEMP/out" \
-            --disable-default-tests
+            
           ls -la "$RUNNER_TEMP/out"
 
       - name: Zip the model directory
